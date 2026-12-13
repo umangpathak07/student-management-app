@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react'
 import './App.css'
+import api from './api'
 
 import StatCard from './components/StatCard'
 import StudentForm from './components/StudentForm'
@@ -10,14 +11,7 @@ import Admin from './components/admin/Admin'
 import Courses from './components/Courses'
 
 function App() {
-  const [students, setStudents] = useState(() => {
-    try {
-      const saved = localStorage.getItem('students')
-      return saved ? JSON.parse(saved) : []
-    } catch {
-      return []
-    }
-  })
+  const [students, setStudents] = useState([])
 
   const [courses, setCourses] = useState(() => {
     try {
@@ -42,10 +36,22 @@ function App() {
   const [editingId, setEditingId] = useState(null)
   const [activePage, setActivePage] = useState('dashboard')
 
-  useEffect(() => {
-    localStorage.setItem('students', JSON.stringify(students))
-  }, [students])
+  // Fetch students from backend
+  async function loadStudents() {
+    try {
+      const response = await api.get('/students')
+      setStudents(response.data.students || [])
+    } catch (error) {
+      console.error('Error loading students:', error)
+      alert('Unable to load students. Please check your backend server.')
+    }
+  }
 
+  useEffect(() => {
+    loadStudents()
+  }, [])
+
+  // Save courses in localStorage
   useEffect(() => {
     localStorage.setItem('courses', JSON.stringify(courses))
   }, [courses])
@@ -58,7 +64,8 @@ function App() {
     setEditingId(null)
   }
 
-  function handleSubmit(e) {
+  // Register or update student using backend API
+  async function handleSubmit(e) {
     e.preventDefault()
 
     if (!name.trim() || !email.trim() || !phone.trim() || !course) {
@@ -90,23 +97,26 @@ function App() {
       course
     }
 
-    if (editingId !== null) {
-      setStudents(prev =>
-        prev.map(student =>
-          student.id === editingId
-            ? { ...student, ...studentData }
-            : student
-        )
-      )
-    } else {
-      setStudents(prev => [
-        ...prev,
-        { id: Date.now(), ...studentData }
-      ])
-    }
+    try {
+      if (editingId !== null) {
+        await api.put(`/students/${editingId}`, studentData)
+        alert('Student updated successfully!')
+      } else {
+        await api.post('/students', studentData)
+        alert('Student registered successfully!')
+      }
 
-    resetForm()
-    setActivePage('students')
+      await loadStudents()
+      resetForm()
+      setActivePage('students')
+
+    } catch (error) {
+      console.error('Error saving student:', error)
+      alert(
+        error.response?.data?.message ||
+        'Something went wrong. Please check your backend server.'
+      )
+    }
   }
 
   function editStudent(student) {
@@ -118,12 +128,25 @@ function App() {
     setActivePage('add')
   }
 
-  function deleteStudent(id) {
+  // Delete student using backend API
+  async function deleteStudent(id) {
     if (window.confirm('Are you sure you want to delete this student?')) {
-      setStudents(prev => prev.filter(student => student.id !== id))
+      try {
+        await api.delete(`/students/${id}`)
+        await loadStudents()
 
-      if (editingId === id) {
-        resetForm()
+        if (editingId === id) {
+          resetForm()
+        }
+
+        alert('Student deleted successfully!')
+
+      } catch (error) {
+        console.error('Error deleting student:', error)
+        alert(
+          error.response?.data?.message ||
+          'Unable to delete student.'
+        )
       }
     }
   }
@@ -134,7 +157,7 @@ function App() {
       .includes(search.toLowerCase())
   )
 
-  const recentStudents = [...students].slice(-5).reverse()
+  const recentStudents = students.slice(0, 5)
 
   return (
     <div className="dashboard">
